@@ -28,6 +28,12 @@ function Decorator.new(buf)
     self.tick = nil
     self.padding = {}
     self.n = 0
+    self.virtual_lines = require('inkstone.lib.virtual_lines').new(buf, function()
+        local ui = require('inkstone.core.ui')
+        if ui.cache[buf] == self then
+            ui.update(buf, require('inkstone.lib.env').buf.win(buf), 'ConcealChanged', true)
+        end
+    end)
     return self
 end
 
@@ -144,22 +150,18 @@ end
 ---@param hide fun(extmark: render.md.Extmark): boolean
 function Decorator:display(ns, hide)
     local visible = {} ---@type render.md.Mark[]
+    local shown = {} ---@type render.md.Extmark[]
     local layout = {}
     self.padding = {}
     for _, extmark in ipairs(self.marks) do
         if hide(extmark) then
             extmark:hide(ns, self.buf)
         else
-            extmark:show(ns, self.buf)
+            shown[#shown + 1] = extmark
             visible[#visible + 1] = extmark:get()
-            if extmark:get().paragraph_padding and extmark:shown() then
-                self.padding[#self.padding + 1] = { row = extmark:get().start_row, mark = extmark }
-            end
             if extmark:get().replace or extmark:get().opts.conceal_lines then layout[#layout + 1] = extmark end
         end
     end
-    if #self.padding > 0 then self:watch_padding(ns) end
-
     local line_count = vim.api.nvim_buf_line_count(self.buf)
     local tick = self:get_tick()
     local previous = self.layout
@@ -171,25 +173,26 @@ function Decorator:display(ns, hide)
     end
     -- Descriptions are immutable after construction. Reconciliation retains
     -- the same objects only after comparing the entire regenerated mark.
-    if same then return end
-    self.layout = { tick = tick, lines = line_count, marks = layout }
-    local generated = replacements.resolve(visible, line_count)
-    local current = {} ---@type render.md.Mark[]
-    for _, extmark in ipairs(self.generated) do
-        current[#current + 1] = extmark:get()
+    if not same then
+        self.layout = { tick = tick, lines = line_count, marks = layout }
+        local generated = replacements.resolve(visible, line_count)
+        local current = {} ---@type render.md.Mark[]
+        for _, extmark in ipairs(self.generated) do current[#current + 1] = extmark:get() end
+        if not vim.deep_equal(current, generated) then
+            for _, extmark in ipairs(self.generated) do extmark:hide(ns, self.buf) end
+            self.generated = {}
+            for _, mark in ipairs(generated) do self.generated[#self.generated + 1] = Extmark.new(mark) end
+        end
     end
-    if vim.deep_equal(current, generated) then
-        return
-    end
-    for _, extmark in ipairs(self.generated) do
-        extmark:hide(ns, self.buf)
-    end
-    self.generated = {}
-    for _, mark in ipairs(generated) do
-        local extmark = Extmark.new(mark)
+    vim.list_extend(shown, self.generated)
+    self.virtual_lines:prepare(ns, shown)
+    for _, extmark in ipairs(shown) do
         extmark:show(ns, self.buf)
-        self.generated[#self.generated + 1] = extmark
+        if extmark:get().paragraph_padding and extmark:shown() then
+            self.padding[#self.padding + 1] = { row = extmark:get().start_row, mark = extmark }
+        end
     end
+    if #self.padding > 0 then self:watch_padding(ns) end
 end
 
 ---@param debounce boolean
@@ -216,6 +219,7 @@ end
 
 function Decorator:dispose()
     self.disposed = true
+    self.virtual_lines:dispose()
     self.padding = {}
     self.pending = nil
     if self.timer and not self.timer:is_closing() then

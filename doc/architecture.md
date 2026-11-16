@@ -40,6 +40,36 @@ Markdown feature coverage remain available; source provenance is in UPSTREAM.jso
 6. Renderers emit mark descriptions. `core/ui.lua` converts and
    applies them through Neovim extmarks; buffers are never rewritten.
 
+### Native virtual-line safety
+
+On affected Neovim 0.13-dev builds, `decor_virt_lines()` retains a marktree
+iterator while calling conceal providers. Tree-sitter can clear and recreate
+persistent conceal extmarks during that callback, invalidating the iterator or
+its decoration pointers. A Lua `pcall` cannot catch the resulting native crash.
+
+`lib/decorator.lua:display` stages both ordinary decorations and generated
+replacement rows before showing them. `lib/virtual_lines.lua` withdraws existing
+Inkstone virtual lines and prepares conceal on the new virtual-line anchor rows
+before installing the staged marks. Preparation uses single-row native height
+measurements; the guarded Tree-sitter `_on_conceal` callback additionally prepares
+folded/revealed rows and windows with conceal or wrap disabled. This private
+callback is used only when available; Neovim's Lua implementation is not replaced.
+End-of-buffer anchors are excluded from source-row preparation.
+
+Buffer edits/reloads and recursive parser changes withdraw Inkstone virtual
+lines synchronously, then request a scheduled render. Source, inline decorations
+and ordinary highlights retain their normal lifetimes. Preparation is cached
+by anchor row until invalidation, so unchanged display passes retain extmark IDs
+and do not repeat measurements. The guard is active on Neovim 0.13 and newer;
+older versions retain the original display behavior.
+
+This is a mitigation for Inkstone-owned virtual lines, not a general repair of
+Neovim's iterator. Foreign virtual lines, providers which mutate on every call,
+and mutating fold expressions still need a native fix. `tests/marktree.lua`
+covers persistent conceal replacement across 600 rows (a native process crash
+without the guard), edits, unchanged-ID reuse, real Tree-sitter invalidation,
+fold/wrap/conceal transitions and generated replacement/EOB output.
+
 Code examples remain literal by default (`nested = false`). `core/ts.lua:render`
 checks each injected tree's location in its Markdown ancestors for fenced or
 indented code blocks. The shared view traversal and handler snapshot exclude
