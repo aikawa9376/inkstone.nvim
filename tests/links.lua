@@ -74,14 +74,18 @@ return function(test, equal, buffer)
         vim.api.nvim_buf_delete(buf, { force = true })
     end)
 
-    test('gf and gx open the label destination through the existing system handler', function()
+    test('gf and gx open the label destination without conceal or conceal-aware wrapping', function()
         local buf = setup({ '[test](https://example.org/a?x=1#part)', '', 'plain words' })
         links.attach(buf)
         vim.api.nvim_win_set_cursor(0, { 1, 3 })
+        local softwrap = require('inkstone.lib.softwrap')
+        local aware, conceallevel = softwrap.conceal_aware_supported, vim.wo.conceallevel
+        softwrap.conceal_aware_supported, vim.wo.conceallevel = false, 0
         local opened, open = {}, vim.ui.open
         vim.ui.open = function(target) opened[#opened + 1] = target end
         for _, key in ipairs({ 'gf', 'gx' }) do vim.fn.maparg(key, 'n', false, true).callback() end
         vim.ui.open = open
+        softwrap.conceal_aware_supported, vim.wo.conceallevel = aware, conceallevel
         equal(opened, { 'https://example.org/a?x=1#part', 'https://example.org/a?x=1#part' })
         equal(vim.api.nvim_win_get_cursor(0), { 1, 3 })
         vim.api.nvim_win_set_cursor(0, { 3, 3 })

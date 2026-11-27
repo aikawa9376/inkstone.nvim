@@ -54,6 +54,17 @@ function M.update(buf, win, event, force)
     M.updater.new(buf, win, force):start()
 end
 
+-- Resolve the owning table on display so jumps outside the old viewport
+-- can use the layout prepared for the destination.
+function M.focus_link(buf, win, row)
+    local decorator = M.cache[buf]
+    local config = decorator and state.get(buf)
+    if config and config.enabled and config.pipe_table.enabled then
+        decorator.link_focus = { win = win, range = { row, row } }
+        M.update(buf, win, 'LinkJump', false)
+    end
+end
+
 ---@class render.md.ui.Updater
 ---@field private buf integer
 ---@field private win integer
@@ -133,6 +144,7 @@ function Updater:run()
         end
     end
     if not render then
+        if not self.config.enabled then self.decorator.link_focus = nil end
         require('inkstone.core.media').clear(self.buf)
         self:clear()
     else
@@ -203,7 +215,7 @@ end
 ---@private
 function Updater:display()
     local range = self:hidden()
-    self.editing = range and self:editing_table(range) or nil
+    self.editing = self:link_table() or (range and self:editing_table(range))
     self.decorator:display(M.ns, function(extmark)
         return self:hide(extmark, range)
     end)
@@ -219,6 +231,20 @@ function Updater:display()
             break
         end
     end
+end
+
+-- An explicit link jump can reveal a table even with anti-conceal disabled.
+-- Keep the source available while navigating within that same table.
+function Updater:link_table()
+    local focus = self.decorator.link_focus
+    if not focus then return end
+    local row = env.row.get(self.buf, self.win)
+    if self.win == focus.win and row and row >= focus.range[1] and row <= focus.range[2] then
+        local owner = self:editing_table({ row, row })
+        if owner then focus.range = owner end
+        return owner
+    end
+    self.decorator.link_focus = nil
 end
 
 -- A wrapped table is one display layout. Restore its source as a unit so raw

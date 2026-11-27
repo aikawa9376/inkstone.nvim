@@ -12,6 +12,7 @@ local replacements = require('inkstone.lib.replacements')
 ---@field private padding { row: integer, mark: render.md.Extmark }[]
 ---@field private watching boolean?
 ---@field private disposed boolean?
+---@field link_focus? { win: integer, range: render.md.Range }
 ---@field n integer
 local Decorator = {}
 Decorator.__index = Decorator

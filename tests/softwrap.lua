@@ -100,6 +100,59 @@ return function(test, equal)
         lua('vim.ui.open = _G.link_open_original; _G.link_open_original, _G.link_opened = nil, nil')
     end)
 
+    test('link motions reveal virtual table rows for selection and restore the rendered view on exit', function()
+        for _, view in ipairs({ 'table', 'list' }) do
+            local label_col, rendered = unpack(lua([=[
+                local view = ...
+                local row = '| 長い説明が折り返されるセルです | [設計](https://example.org/one) [次](https://example.org/two) |'
+                setup({ 'BEFORE', '', '| 説明 | リンク |', '| --- | --- |', row, '', 'AFTER' },
+                    { pipe_table = { view = view } })
+                _G.table_link_open = vim.ui.open
+                vim.ui.open = function(url) _G.table_link_url = url end
+                return { row:find('設計', 1, true) - 1, rows(20) }
+            ]=], view))
+            assert(table.concat(rendered, '\n'):find('設計', 1, true), 'expected a rendered link')
+            rpc('nvim_input', ']u')
+            equal(lua('vim.wait(50); vim.cmd.redraw(); return vim.api.nvim_win_get_cursor(0)'), { 5, label_col })
+            assert(lua([[return table.concat(rows(20), '\n'):find('| 説明 | リンク |', 1, true) ~= nil]]),
+                'the source header should be visible while navigating the table')
+            rpc('nvim_input', 'gx')
+            equal(lua('vim.wait(50); return _G.table_link_url'), 'https://example.org/one')
+            rpc('nvim_input', 'k')
+            equal(lua('vim.wait(50); return vim.api.nvim_win_get_cursor(0)[1]'), 4)
+            assert(lua([[return table.concat(rows(20), '\n'):find('| 説明 | リンク |', 1, true) ~= nil]]),
+                'the table should stay in source view while moving between its rows')
+            rpc('nvim_input', ']u')
+            equal(lua('vim.wait(50); return vim.api.nvim_win_get_cursor(0)'), { 5, label_col })
+            rpc('nvim_input', 'vly')
+            equal(lua([[vim.wait(50); return vim.fn.getreg('"')]]), '設計')
+            rpc('nvim_input', ']ugx')
+            equal(lua('vim.wait(50); return _G.table_link_url'), 'https://example.org/two')
+            rpc('nvim_input', '[u')
+            equal(lua('vim.wait(50); vim.cmd.redraw(); return vim.api.nvim_win_get_cursor(0)'), { 5, label_col })
+            rpc('nvim_input', 'gg')
+            equal(lua('vim.wait(50); return rows(20)'), rendered)
+            lua('vim.ui.open = _G.table_link_open; _G.table_link_open, _G.table_link_url = nil, nil')
+        end
+    end)
+
+    test('a counted link jump can reveal a table beyond the current viewport', function()
+        local label_col = lua([=[
+            local row = '| [最初](https://example.org/one) | [次](https://example.org/two) |'
+            local lines = vim.split(('paragraph\n\n'):rep(30), '\n')
+            vim.list_extend(lines, { '| 説明 | リンク |', '| --- | --- |', row })
+            setup(lines, { pipe_table = { view = 'list' } })
+            return row:find('次', 1, true) - 1
+        ]=])
+        rpc('nvim_input', '2]u')
+        lua([=[
+            assert(vim.wait(1000, function()
+                return table.concat(rows(20), '\n'):find('| 説明 | リンク |', 1, true) ~= nil
+            end, 10), 'the jumped-to table should render its source rows')
+        ]=])
+        equal(lua('return vim.api.nvim_win_get_cursor(0)'), { 64, label_col })
+    end)
+
     test('long hidden link destinations keep the same screen rows as short ones', function()
         local result = lua([=[
             local result = {}

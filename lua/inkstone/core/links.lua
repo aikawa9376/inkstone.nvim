@@ -161,8 +161,9 @@ end
 
 function M.jump(direction, count)
     local targets = require('inkstone.core.link_targets')
-    local cursor, candidates = vim.api.nvim_win_get_cursor(0), {}
-    for _, item in ipairs(targets.collect(vim.api.nvim_get_current_buf())) do
+    local buf, win = vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win()
+    local cursor, candidates = vim.api.nvim_win_get_cursor(win), {}
+    for _, item in ipairs(targets.collect(buf)) do
         local pos = item.pos
         local after = pos[1] > cursor[1] or pos[1] == cursor[1] and pos[2] > cursor[2]
         local before = pos[1] < cursor[1] or pos[1] == cursor[1] and pos[2] < cursor[2]
@@ -173,8 +174,9 @@ function M.jump(direction, count)
     local index = math.min(count or vim.v.count1, #candidates)
     local item = candidates[direction > 0 and index or #candidates - index + 1]
     vim.cmd("normal! m'")
-    vim.api.nvim_win_set_cursor(0, item.pos)
+    vim.api.nvim_win_set_cursor(win, item.pos)
     vim.cmd('normal! zv')
+    require('inkstone.core.ui').focus_link(buf, win, item.pos[1] - 1)
 end
 
 function M.move(direction, count)

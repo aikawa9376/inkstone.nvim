@@ -123,8 +123,13 @@ tokens, including paths inside inline code, are also targets.
 
 `]u` / `[u` move to the next/previous URL or path in source order, landing on
 the visible label of a Markdown link. Counts such as `3]u` are supported; movement
-stops at the first/last target without wrapping. Targets are read from current
-source on demand, so pending streaming renders do not leave stale destinations.
+stops at the first/last target without wrapping. If a wrapped table, list or
+chart shows the target in a virtual row, the jump temporarily restores the
+table's source rows for navigation and selection, even with anti-conceal
+disabled. Leaving the table restores its rendered view. Targets are read from
+current source on demand, so pending streaming renders do not leave stale
+destinations. `gf` and `gx` work with conceal disabled and on builds without
+conceal-aware wrapping.
 Existing buffer-local mappings (for example Obsidian's `gf` or Git review
 navigation) take precedence. When no target is found, `gf`/`gx` use their prior
 global mapping or native action. These defaults are Normal-mode only and can
@@ -310,7 +315,7 @@ never executed as code.
 Charts are generated as SVG, rasterized by `media.chart_command = { 'rsvg-convert' }`
 and displayed through Snacks. Without that backend/converter they use text bars.
 The alternate view's header remains a visible interaction anchor. With
-anti-conceal disabled, cursor movement keeps the chosen table/list/chart view.
+anti-conceal disabled, ordinary cursor movement keeps the chosen table/list/chart view.
 With it enabled, overlapping its range restores the whole source table and
 hides its chart; leaving the range restores the view. Per-table state
 follows row insertions with native extmark anchors and resets on wipe/setup.
@@ -566,8 +571,8 @@ With anti-conceal enabled, entering any row of a wrapped table
 restores the whole table's source. This removes its virtual rows, table borders
 and inline decorations together, so a long link destination cannot mix a raw
 source row with the rendered table layout. Moving outside restores the rendered
-table. With `anti_conceal.enabled = false`, the rendered layout stays visible
-under the cursor. While editing source,
+table. With `anti_conceal.enabled = false`, ordinary cursor movement keeps the
+rendered layout. [Link jumps](#links) can still reveal a table. While editing source,
 Neovim's normal source wrapping remains visible; `nowrap` clips source rows.
 Source bytes, yank and save are unchanged.
 
